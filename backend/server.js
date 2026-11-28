@@ -131,7 +131,7 @@ ${transcriptText}`;
           ],
           response_format: { type: "json_object" },
           temperature: 0.4,
-          max_tokens: 1500,
+          max_tokens: 4096,
         }),
       },
     );
@@ -148,11 +148,17 @@ ${transcriptText}`;
       throw new Error("Empty response from AI judge.");
     }
 
-    return JSON.parse(content);
+    const cleaned = content
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/```json\s*/gi, "")
+      .replace(/```\s*/g, "")
+      .trim();
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+    return JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
   };
 
   try {
-    const parsed = await callGroq("llama-3.3-70b-versatile");
+    const parsed = await callGroq("openai/gpt-oss-120b");
 
     if (
       Math.abs(parsed.scores.playerA.overall - parsed.scores.playerB.overall) <
@@ -164,11 +170,11 @@ ${transcriptText}`;
     res.json(parsed);
   } catch (error) {
     console.warn(
-      "Llama 3.3 70B evaluation failed, falling back to Llama 3.1 8B...",
+      "Primary model evaluation failed, falling back to openai/gpt-oss-20b...",
       error.message,
     );
     try {
-      const parsed = await callGroq("llama-3.1-8b-instant");
+      const parsed = await callGroq("openai/gpt-oss-20b");
 
       if (
         Math.abs(
@@ -215,7 +221,7 @@ Respond ONLY with the single debate prompt string. Do not include quotes, introd
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
+          model: "openai/gpt-oss-20b",
           messages: [
             { role: "system", content: systemPrompt },
             {
@@ -224,7 +230,7 @@ Respond ONLY with the single debate prompt string. Do not include quotes, introd
             },
           ],
           temperature: 0.7,
-          max_tokens: 100,
+          max_tokens: 500,
         }),
       },
     );
@@ -235,9 +241,10 @@ Respond ONLY with the single debate prompt string. Do not include quotes, introd
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content;
-    const parsedTopic = content
-      ? content.trim().replace(/^"|"$/g, "")
-      : customTopic.trim();
+    const cleanedTopic = content
+      ? content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^"|"$/g, "")
+      : "";
+    const parsedTopic = cleanedTopic || customTopic.trim();
     res.json({ topic: parsedTopic });
   } catch (err) {
     console.error("Failed to generate niche topic:", err);
